@@ -6,11 +6,13 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
+import static com.digitalsociety.visitor.util.ValidationConstants.PHONE_REGEX;
+
 @Data
 public class CreateVisitorRequest {
 
     @NotBlank(message = "Phone number is mandatory")
-    @Pattern(regexp = "^[6-9]\\d{9}$", message = "Invalid phone number")
+    @Pattern(regexp = PHONE_REGEX, message = "Invalid phone number")
     private String phoneNumber;
 
     @NotBlank(message = "First name is mandatory")
