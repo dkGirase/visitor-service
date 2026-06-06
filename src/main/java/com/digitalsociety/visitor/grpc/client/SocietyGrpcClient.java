@@ -4,7 +4,7 @@ import com.digitalsociety.grpc.society.FlatRequest;
 import com.digitalsociety.grpc.society.FlatResponse;
 import com.digitalsociety.grpc.society.SocietyRequest;
 import com.digitalsociety.grpc.society.SocietyResponse;
-import com.digitalsociety.grpc.society.SocietyServiceGrpc;
+import com.digitalsociety.grpc.society.SocietyVisitorServiceGrpc;
 import com.digitalsociety.visitor.exception.VisitorException;
 import io.grpc.StatusRuntimeException;
 import lombok.extern.slf4j.Slf4j;
@@ -17,7 +17,9 @@ import org.springframework.stereotype.Component;
 public class SocietyGrpcClient {
 
     @GrpcClient("society-service")
-    private SocietyServiceGrpc.SocietyServiceBlockingStub stub;
+    private SocietyVisitorServiceGrpc.SocietyVisitorServiceBlockingStub stub;
+
+    // ─── Validate society exists ─────────────────────────────────────────────
 
     public SocietyResponse getSociety(Long societyId) {
         try {
@@ -25,15 +27,18 @@ public class SocietyGrpcClient {
                     SocietyRequest.newBuilder().setSocietyId(societyId).build()
             );
             if (!response.getExists()) {
-                throw new VisitorException("Society not found with id: " + societyId,
+                throw new VisitorException("Society not found: " + societyId,
                         HttpStatus.NOT_FOUND);
             }
             return response;
         } catch (StatusRuntimeException e) {
-            log.error("gRPC error fetching society {}: {}", societyId, e.getMessage());
-            throw new VisitorException("Society service unavailable", HttpStatus.SERVICE_UNAVAILABLE);
+            log.error("gRPC getSocietyById societyId={}: {}", societyId, e.getMessage());
+            throw new VisitorException("Society service unavailable",
+                    HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
+
+    // ─── Validate flat exists and get its societyId ──────────────────────────
 
     public FlatResponse getFlat(Long flatId) {
         try {
@@ -41,13 +46,14 @@ public class SocietyGrpcClient {
                     FlatRequest.newBuilder().setFlatId(flatId).build()
             );
             if (!response.getExists()) {
-                throw new VisitorException("Flat not found with id: " + flatId,
+                throw new VisitorException("Flat not found: " + flatId,
                         HttpStatus.NOT_FOUND);
             }
             return response;
         } catch (StatusRuntimeException e) {
-            log.error("gRPC error fetching flat {}: {}", flatId, e.getMessage());
-            throw new VisitorException("Society service unavailable", HttpStatus.SERVICE_UNAVAILABLE);
+            log.error("gRPC getFlatById flatId={}: {}", flatId, e.getMessage());
+            throw new VisitorException("Society service unavailable",
+                    HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
 }

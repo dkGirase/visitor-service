@@ -20,12 +20,14 @@ public interface VisitorRepository extends JpaRepository<Visitor, Long>,
 
     // Search last visitor by phone (for autofill)
     @Query("SELECT v FROM Visitor v WHERE v.phoneNumber = :phone ORDER BY v.createdAt DESC")
-    Optional<Visitor> findLatestByPhoneNumber(@Param("phone") String phone, Pageable pageable);
+    Page<Visitor> findLatestByPhoneNumber(@Param("phone") String phone, Pageable pageable);
 
+    // 2. Update the helper method to extract the first element
     default Optional<Visitor> findLatestByPhoneNumber(String phone) {
-        return findLatestByPhoneNumber(phone,
-                org.springframework.data.domain.PageRequest.of(0, 1))
-                .map(v -> v);
+        Page<Visitor> result = findLatestByPhoneNumber(phone,
+                org.springframework.data.domain.PageRequest.of(0, 1));
+
+        return result.hasContent() ? Optional.of(result.getContent().get(0)) : Optional.empty();
     }
 
     // Active visit check - PENDING, APPROVED, or checked-in but not checked-out
@@ -79,4 +81,15 @@ public interface VisitorRepository extends JpaRepository<Visitor, Long>,
     // By society and status
     Page<Visitor> findBySocietyIdAndStatus(Long societyId, VisitStatus status,
                                            Pageable pageable);
+
+    @Query("""
+        SELECT v FROM Visitor v
+        WHERE v.expectedOutTime < :now
+          AND v.inTime IS NOT NULL
+          AND v.outTime IS NULL
+          AND v.societyId = :societyId
+        """)
+    Page<Visitor> findOverdueVisitorsBySociety(@Param("societyId") Long societyId,
+                                               @Param("now") LocalDateTime now,
+                                               Pageable pageable);
 }

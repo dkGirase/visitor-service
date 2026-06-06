@@ -13,46 +13,49 @@ import org.springframework.stereotype.Component;
 public class UserGrpcClient {
 
     @GrpcClient("user-service")
-    private UserServiceGrpc.UserServiceBlockingStub stub;
+    private UserVisitorServiceGrpc.UserVisitorServiceBlockingStub stub;
 
-    public UserResponse getUserById(Long userId) {
-        try {
-            return stub.getUserById(UserRequest.newBuilder().setUserId(userId).build());
-        } catch (StatusRuntimeException e) {
-            log.error("gRPC error fetching user {}: {}", userId, e.getMessage());
-            throw new VisitorException("User service unavailable", HttpStatus.SERVICE_UNAVAILABLE);
-        }
-    }
+    // ─── Owner by flat ───────────────────────────────────────────────────────
 
     public ResidentResponse getOwnerByFlat(Long flatId) {
         try {
-            return stub.getOwnerByFlat(FlatRequest.newBuilder().setFlatId(flatId).build());
+            return stub.getOwnerByFlat(
+                    UserFlatRequest.newBuilder().setFlatId(flatId).build()
+            );
         } catch (StatusRuntimeException e) {
-            log.error("gRPC error fetching owner for flat {}: {}", flatId, e.getMessage());
+            log.error("gRPC getOwnerByFlat flatId={}: {}", flatId, e.getMessage());
             throw new VisitorException("User service unavailable", HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
+
+    // ─── Tenant by flat ──────────────────────────────────────────────────────
 
     public ResidentResponse getTenantByFlat(Long flatId) {
         try {
-            return stub.getTenantByFlat(FlatRequest.newBuilder().setFlatId(flatId).build());
+            return stub.getTenantByFlat(
+                    UserFlatRequest.newBuilder().setFlatId(flatId).build()
+            );
         } catch (StatusRuntimeException e) {
-            log.error("gRPC error fetching tenant for flat {}: {}", flatId, e.getMessage());
+            log.error("gRPC getTenantByFlat flatId={}: {}", flatId, e.getMessage());
             throw new VisitorException("User service unavailable", HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
 
-    public GuardResponse getGuardById(Long guardId) {
+    // ─── Guard by userId ─────────────────────────────────────────────────────
+    // Passes JWT userId; user-service maps it via security_guards.user_id
+
+    public GuardResponse getGuardById(Long userId) {
         try {
             GuardResponse response = stub.getGuardById(
-                    GuardRequest.newBuilder().setGuardId(guardId).build()
+                    UserGuardRequest.newBuilder().setGuardId(userId).build()
             );
             if (!response.getExists()) {
-                throw new VisitorException("Guard not found: " + guardId, HttpStatus.NOT_FOUND);
+                throw new VisitorException("Guard not found for userId: " + userId,
+                        HttpStatus.NOT_FOUND);
             }
             return response;
         } catch (StatusRuntimeException e) {
-            log.error("gRPC error fetching guard {}: {}", guardId, e.getMessage());
+            log.error("gRPC getGuardById userId={}: {}", userId, e.getMessage());
             throw new VisitorException("User service unavailable", HttpStatus.SERVICE_UNAVAILABLE);
         }
     }

@@ -1,5 +1,6 @@
 package com.digitalsociety.visitor.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,21 +19,28 @@ import java.util.Map;
 @EnableCaching
 public class CacheConfig {
 
-    public static final String VISITOR_CACHE     = "visitor";
-    public static final String FLAT_CACHE        = "flat";
-    public static final String RESIDENT_CACHE    = "resident";
-    public static final String GUARD_CACHE       = "guard";
+    public static final String VISITOR_CACHE  = "visitor";
+    public static final String FLAT_CACHE     = "flat";
+    public static final String RESIDENT_CACHE = "resident";
+    public static final String GUARD_CACHE    = "guard";
 
     @Bean
-    public RedisCacheManager cacheManager(RedisConnectionFactory factory) {
+    public RedisCacheManager cacheManager(
+            RedisConnectionFactory factory,
+            GenericJackson2JsonRedisSerializer genericJackson2JsonRedisSerializer) {
+
+        RedisSerializationContext.SerializationPair<Object> valuePair =
+                RedisSerializationContext.SerializationPair
+                        .fromSerializer(genericJackson2JsonRedisSerializer);
+
+        RedisSerializationContext.SerializationPair<String> keyPair =
+                RedisSerializationContext.SerializationPair
+                        .fromSerializer(new StringRedisSerializer());
+
         RedisCacheConfiguration defaults = RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(Duration.ofMinutes(5))
-                .serializeKeysWith(
-                        RedisSerializationContext.SerializationPair
-                                .fromSerializer(new StringRedisSerializer()))
-                .serializeValuesWith(
-                        RedisSerializationContext.SerializationPair
-                                .fromSerializer(new GenericJackson2JsonRedisSerializer()))
+                .serializeKeysWith(keyPair)
+                .serializeValuesWith(valuePair)
                 .disableCachingNullValues();
 
         Map<String, RedisCacheConfiguration> cacheConfigs = new HashMap<>();

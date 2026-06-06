@@ -11,8 +11,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/visitors")
@@ -29,11 +31,20 @@ public class VisitorController {
     }
 
     // ── Create visitor ────────────────────────────────────────────────────
-    @PostMapping
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<VisitorResponse>> createVisitor(
-            @Valid @RequestBody CreateVisitorRequest request) {
+
+            @RequestPart("visitor")
+            @Valid
+            CreateVisitorRequest request,
+
+            @RequestPart("image")
+            MultipartFile image
+
+    ) {
+
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(visitorService.createVisitor(request));
+                .body(visitorService.createVisitor(request, image));
     }
 
     // ── Get visitor by ID ─────────────────────────────────────────────────
@@ -59,6 +70,20 @@ public class VisitorController {
         return ResponseEntity.ok(visitorService.getActiveVisitors(societyId, pageable));
     }
 
+    @GetMapping("/overdue")
+    public ResponseEntity<Page<VisitorResponse>> getOverdueVisitors(
+            @RequestParam Long societyId,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(visitorService.getOverdueVisitors(societyId, pageable));
+    }
+
+    @GetMapping("/search")
+    public ResponseEntity<Page<VisitorResponse>> searchVisitors(
+            @ModelAttribute VisitorSearchRequest request,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(visitorService.searchVisitors(request, pageable));
+    }
+
     // ── Visitor history by phone ──────────────────────────────────────────
     @GetMapping("/phone/{phoneNumber}")
     public ResponseEntity<Page<VisitorResponse>> getVisitorsByPhone(
@@ -66,6 +91,8 @@ public class VisitorController {
             @PageableDefault(size = 20) Pageable pageable) {
         return ResponseEntity.ok(visitorService.getVisitorsByPhone(phoneNumber, pageable));
     }
+
+
 
     // ── Update visitor (PENDING only) ─────────────────────────────────────
     @PutMapping("/{id}")
@@ -115,6 +142,13 @@ public class VisitorController {
     public ResponseEntity<ApiResponse<VisitorResponse>> residentConfirmLeft(
             @PathVariable Long id) {
         return ResponseEntity.ok(visitorService.residentConfirmLeft(id));
+    }
+
+    // ── Option B: Resident reports visitor already left → notify guard ─────
+    @PutMapping("/{id}/notify-guard-visitor-left")
+    public ResponseEntity<ApiResponse<Void>> notifyGuardVisitorLeft(
+            @PathVariable Long id) {
+        return ResponseEntity.ok(visitorService.notifyGuardVisitorLeft(id));
     }
 
     // ── Delete (SUPER_ADMIN / SOCIETY_ADMIN) ──────────────────────────────

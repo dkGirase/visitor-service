@@ -17,9 +17,12 @@ import com.digitalsociety.visitor.grpc.client.SocietyGrpcClient;
 import com.digitalsociety.visitor.grpc.client.UserGrpcClient;
 import com.digitalsociety.visitor.mapper.VisitorMapper;
 import com.digitalsociety.visitor.repository.VisitorRepository;
+import com.digitalsociety.visitor.repository.VisitorSpecification;
 import com.digitalsociety.visitor.security.AuthorizationService;
+import com.digitalsociety.visitor.service.CloudinaryService;
 import com.digitalsociety.visitor.service.VisitorService;
 import com.digitalsociety.visitor.util.ValidationConstants;
+import com.digitalsociety.visitor.websocket.VisitorWebSocketService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -30,6 +33,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -48,6 +52,9 @@ public class VisitorServiceImpl implements VisitorService {
     private final UserGrpcClient      userClient;
     private final KafkaEventPublisher kafkaPublisher;
     private final AuthorizationService auth;
+    private final CloudinaryService cloudinaryService;
+    private final VisitorWebSocketService webSocketService;
+
 
     // ─── SEARCH BY PHONE (autofill) ─────────────────────────────────────────
 
@@ -70,8 +77,24 @@ public class VisitorServiceImpl implements VisitorService {
     // ─── CREATE VISITOR ──────────────────────────────────────────────────────
 
     @Override
-    public ApiResponse<VisitorResponse> createVisitor(CreateVisitorRequest request) {
+    public ApiResponse<VisitorResponse> createVisitor(CreateVisitorRequest request, MultipartFile image) {
         auth.requireRole(UserRole.SECURITY_GUARD);
+
+        if (request.getVehicleNumber() != null) {
+            request.setVehicleNumber(request.getVehicleNumber().trim().toUpperCase());
+        }
+
+        // ── Extra service-layer guard (belt + suspenders) ────────────────────
+        String vehicle = request.getVehicleNumber();
+        if (vehicle == null || vehicle.isBlank()) {
+            throw new VisitorException(ValidationConstants.VEHICLE_MANDATORY, HttpStatus.BAD_REQUEST);
+        }
+        if (!vehicle.equals("0") && !vehicle.matches(ValidationConstants.VEHICLE_REGEX)) {
+            throw new VisitorException(ValidationConstants.VEHICLE_INVALID, HttpStatus.BAD_REQUEST);
+        }
+        if (request.getReasonForVisit() == null || request.getReasonForVisit().isBlank()) {
+            throw new VisitorException(ValidationConstants.REASON_MANDATORY, HttpStatus.BAD_REQUEST);
+        }
 
         Long societyId = auth.getCurrentSocietyId();
         Long guardId   = auth.getCurrentUserId();
@@ -96,13 +119,15 @@ public class VisitorServiceImpl implements VisitorService {
             );
         }
 
+        String imageUrl = cloudinaryService.uploadImage(image);
+
         // 5. Create visitor record
         Visitor visitor = Visitor.builder()
                 .societyId(societyId)
                 .firstName(request.getFirstName())
                 .lastName(request.getLastName())
                 .phoneNumber(request.getPhoneNumber())
-                .imageUrl(request.getImageUrl())
+                .imageUrl(imageUrl)
                 .vehicleNumber(request.getVehicleNumber())
                 .visitingFlatId(request.getVisitingFlatId())
                 .visitType(request.getVisitType())
@@ -360,6 +385,77 @@ public class VisitorServiceImpl implements VisitorService {
         repo.delete(visitor);
     }
 
+    // ─── OPTION B: Resident notifies guard that visitor already left ─────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public ApiResponse<Void> notifyGuardVisitorLeft(Long id) {
+        auth.requireRole(UserRole.OWNER, UserRole.TENANT);
+        Long userId = auth.getCurrentUserId();
+
+        Visitor visitor = getVisitorOrThrow(id);
+
+        // Validations
+        if (visitor.getInTime() == null) {
+            throw new VisitorException(
+                    ValidationConstants.VISITOR_NOT_CHECKED_IN, HttpStatus.BAD_REQUEST);
+        }
+        if (visitor.getOutTime() != null) {
+            throw new VisitorException(
+                    ValidationConstants.VISITOR_ALREADY_OUT, HttpStatus.CONFLICT);
+        }
+
+        // Resident must belong to same flat
+        validateResidentBelongsToFlat(userId, visitor.getVisitingFlatId());
+
+        // Who is the guard that checked them in? Notify that guard.
+        Long notifyGuardId = visitor.getCheckedInByGuardId();
+
+        String visitorName = visitor.getFirstName() + " "
+                + (visitor.getLastName() != null ? visitor.getLastName() : "");
+
+        String message = String.format(
+                "⚠️ Visitor [%s | %s] was reported as already left by resident. " +
+                        "Visitor ID: %d. Please verify and complete checkout: " +
+                        "PUT /api/v1/visitors/%d/check-out",
+                visitorName.trim(), visitor.getPhoneNumber(), visitor.getId(), visitor.getId()
+        );
+
+        if (notifyGuardId != null) {
+            // Notify the specific guard who checked them in
+            webSocketService.notifyGuard(notifyGuardId, message);
+            log.info("Notified guard {} about visitor {} reported left by resident {}",
+                    notifyGuardId, id, userId);
+        } else {
+            // Fallback: broadcast to all guards in the society via society channel
+            String societyMessage = String.format(
+                    "⚠️ Visitor [%s | %s] (ID: %d, Flat: %d) was reported left by resident. " +
+                            "No guard on record. Please verify checkout.",
+                    visitorName.trim(), visitor.getPhoneNumber(),
+                    visitor.getId(), visitor.getVisitingFlatId()
+            );
+            webSocketService.notifyGuardsBySociety(visitor.getSocietyId(), societyMessage);
+            log.info("No check-in guard found for visitor {}. Broadcast to society {}",
+                    id, visitor.getSocietyId());
+        }
+
+        return ApiResponse.success("Guard notified. Awaiting guard confirmation.", null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<VisitorResponse> getOverdueVisitors(Long societyId, Pageable pageable) {
+        return repo.findOverdueVisitorsBySociety(societyId, LocalDateTime.now(), pageable)
+                .map(mapper::toResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<VisitorResponse> searchVisitors(VisitorSearchRequest request, Pageable pageable) {
+        return repo.findAll(VisitorSpecification.withFilters(request), pageable)
+                .map(mapper::toResponse);
+    }
+
     // ─── HELPERS ─────────────────────────────────────────────────────────────
 
     private Visitor getVisitorOrThrow(Long id) {
@@ -372,11 +468,19 @@ public class VisitorServiceImpl implements VisitorService {
         String role = auth.getCurrentRole();
         if (UserRole.OWNER.name().equals(role)) {
             ResidentResponse owner = userClient.getOwnerByFlat(flatId);
+            System.out.println("JWT User ID : " + userId);
+            System.out.println("Owner Exists : " + owner.getExists());
+            System.out.println("Owner User ID : " + owner.getUserId());
+            System.out.println("Owner Flat ID : " + owner.getFlatId());
             if (!owner.getExists() || owner.getUserId() != userId) {
                 throw new VisitorException(ValidationConstants.RESIDENT_FLAT_MISMATCH, HttpStatus.FORBIDDEN);
             }
         } else if (UserRole.TENANT.name().equals(role)) {
             ResidentResponse tenant = userClient.getTenantByFlat(flatId);
+            System.out.println("JWT User ID : " + userId);
+            System.out.println("Tenant Exists : " + tenant.getExists());
+            System.out.println("Tenant User ID : " + tenant.getUserId());
+            System.out.println("Tenant Flat ID : " + tenant.getFlatId());
             if (!tenant.getExists() || tenant.getUserId() != userId) {
                 throw new VisitorException(ValidationConstants.RESIDENT_FLAT_MISMATCH, HttpStatus.FORBIDDEN);
             }

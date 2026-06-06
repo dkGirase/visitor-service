@@ -41,7 +41,8 @@ public class JwtUtil {
     }
 
     public Long getUserId(String token) {
-        return getClaims(token).get("userId", Long.class);
+        Claims claims = getClaims(token);
+        return Long.parseLong(claims.getSubject());
     }
 
     public String getRole(String token) {

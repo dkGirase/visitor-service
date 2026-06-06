@@ -5,7 +5,9 @@ import com.digitalsociety.visitor.enums.VisitType;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -44,6 +46,7 @@ public class Visitor {
     private Long visitingFlatId;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM) // Tells Hibernate it's a native DB Enum
     @Column(name = "visit_type", nullable = false)
     private VisitType visitType;
 
@@ -72,6 +75,7 @@ public class Visitor {
     private LocalDateTime outTime;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM) // Tells Hibernate it's a native DB Enum
     @Column(name = "status")
     @Builder.Default
     private VisitStatus status = VisitStatus.PENDING;
