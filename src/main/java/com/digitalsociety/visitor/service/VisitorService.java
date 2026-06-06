@@ -6,12 +6,14 @@ import com.digitalsociety.visitor.dto.response.SearchByPhoneResponse;
 import com.digitalsociety.visitor.dto.response.VisitorResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.web.multipart.MultipartFile;
 
 public interface VisitorService {
 
     SearchByPhoneResponse searchByPhone(SearchByPhoneRequest request);
 
-    ApiResponse<VisitorResponse> createVisitor(CreateVisitorRequest request);
+    ApiResponse<VisitorResponse> createVisitor(CreateVisitorRequest request,
+                                               MultipartFile image);
 
     ApiResponse<VisitorResponse> approveVisitor(Long id);
 
@@ -36,4 +38,10 @@ public interface VisitorService {
     Page<VisitorResponse> getVisitorsByPhone(String phone, Pageable pageable);
 
     void deleteVisitor(Long id);
+
+    ApiResponse<Void> notifyGuardVisitorLeft(Long id);
+
+    Page<VisitorResponse> getOverdueVisitors(Long societyId, Pageable pageable);
+
+    Page<VisitorResponse> searchVisitors(VisitorSearchRequest request, Pageable pageable);
 }

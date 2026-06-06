@@ -7,6 +7,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 import static com.digitalsociety.visitor.util.ValidationConstants.PHONE_REGEX;
+import static com.digitalsociety.visitor.util.ValidationConstants.VEHICLE_REGEX;
 
 @Data
 public class CreateVisitorRequest {
@@ -24,16 +25,25 @@ public class CreateVisitorRequest {
 
     private String imageUrl;
 
-    @Size(max = 20)
+    // ✅ Vehicle number is mandatory.
+    //    Accepts either "0" (no vehicle) or a valid Indian vehicle number.
+    //    Valid formats: MH12AB1234 / MH-12-AB-1234 / MH 12 AB 1234
+    @NotBlank(message = "Vehicle number is mandatory. Enter '0' if no vehicle")
+    @Pattern(
+            regexp = VEHICLE_REGEX ,
+            message = "Enter a valid vehicle number (e.g. MH12AB1234) or '0' if no vehicle"
+    )
     private String vehicleNumber;
-
-    @NotNull(message = "Visiting flat ID is mandatory")
-    private Long visitingFlatId;
 
     @NotNull(message = "Visit type is mandatory")
     private VisitType visitType;
 
+    // ✅ Reason is now mandatory
+    @NotBlank(message = "Reason for visit is mandatory")
     private String reasonForVisit;
+
+    @NotNull(message = "Visiting flat ID is mandatory")
+    private Long visitingFlatId;
 
     @Future(message = "Expected out time must be in the future")
     @NotNull(message = "Expected out time is mandatory")
